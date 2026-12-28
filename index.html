@@ -1099,7 +1099,7 @@
                 <div class="space-y-2">
                     <div class="relative">
                         <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
-                        <input type="text" id="resident-search-input" placeholder="Cari nama KK atau blok (mis. AC 13/16)..." class="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-500">
+                        <input type="text" id="resident-search-input" placeholder="Cari nama KK, blok, atau anggota keluarga..." class="w-full pl-8 pr-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800 focus:outline-none focus:border-sky-500">
                     </div>
                     <div class="grid grid-cols-3 gap-1.5">
                         <button type="button" data-resident-filter="Semua" class="resident-filter-btn interactive-btn py-1.5 px-2 rounded-xl text-[10px] font-extrabold bg-slate-900 text-white">Semua</button>
@@ -1167,6 +1167,16 @@
                             <label for="resident-phone" class="block text-xs font-bold text-slate-700 mb-1">No. WhatsApp (Opsional)</label>
                             <input type="tel" id="resident-phone" placeholder="0812xxxxxxxx" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800">
                         </div>
+                    </div>
+
+                    <div>
+                        <label for="resident-family-names" class="block text-xs font-bold text-slate-700 mb-1">Nama Anggota Keluarga</label>
+                        <textarea id="resident-family-names" rows="2" placeholder="Pisahkan dengan koma. Contoh: Seni Warida, Anak 1, Anak 2" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800"></textarea>
+                    </div>
+
+                    <div>
+                        <label for="resident-family-status" class="block text-xs font-bold text-slate-700 mb-1">Status Keluarga</label>
+                        <textarea id="resident-family-status" rows="2" placeholder="Pisahkan dengan koma. Contoh: Kepala Keluarga, Istri, Anak, Anak" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-medium text-slate-800"></textarea>
                     </div>
 
                     <div class="flex gap-2 pt-2">
@@ -2745,10 +2755,46 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
         // MANAJEMEN DATA WARGA RT 003 / RW 020
         // =====================================================================
         const defaultResidents = [
-            { id: 101, name: "Bpk. Abdul Manaf", block: "Blok A No. 01", status: "Tetap", members: 4, phone: "6281212767148" },
-            { id: 102, name: "Bpk. Nurwasito", block: "AC 13/16", status: "Tetap", members: 4, phone: "" },
-            { id: 103, name: "Bpk. Dian Syahdani", block: "AC 13/20", status: "Tetap", members: 3, phone: "" },
-            { id: 104, name: "Bpk. Hendra Wijaya", block: "AC 14/05", status: "Kontrak", members: 3, phone: "" }
+            {
+                id: 101,
+                name: "Bpk. Abdul Manaf",
+                block: "Blok A No. 01",
+                status: "Tetap",
+                members: 4,
+                phone: "6281212767148",
+                familyNames: "Abdul Manaf, Ibu Abdul Manaf, Anak 1, Anak 2",
+                familyStatus: "Kepala Keluarga, Istri, Anak, Anak"
+            },
+            {
+                id: 102,
+                name: "Bpk. Nurwasito",
+                block: "AC 13/16",
+                status: "Tetap",
+                members: 4,
+                phone: "",
+                familyNames: "Nurwasito, Seni Warida, Anak 1, Anak 2",
+                familyStatus: "Kepala Keluarga, Istri, Anak, Anak"
+            },
+            {
+                id: 103,
+                name: "Bpk. Dian Syahdani",
+                block: "AC 13/20",
+                status: "Tetap",
+                members: 3,
+                phone: "",
+                familyNames: "Dian Syahdani, Istri, Anak 1",
+                familyStatus: "Kepala Keluarga, Istri, Anak"
+            },
+            {
+                id: 104,
+                name: "Bpk. Hendra Wijaya",
+                block: "AC 14/05",
+                status: "Kontrak",
+                members: 3,
+                phone: "",
+                familyNames: "Hendra Wijaya, Istri, Anak 1",
+                familyStatus: "Kepala Keluarga, Istri, Anak"
+            }
         ];
 
         function getResidents() {
@@ -2798,8 +2844,10 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             const filtered = all.filter(r => {
                 const matchStatus = currentResidentFilter === "Semua" || r.status === currentResidentFilter;
                 const matchQuery = !keyword ||
-                    r.name.toLowerCase().includes(keyword) ||
-                    r.block.toLowerCase().includes(keyword);
+                    (r.name || "").toLowerCase().includes(keyword) ||
+                    (r.block || "").toLowerCase().includes(keyword) ||
+                    (r.familyNames || "").toLowerCase().includes(keyword) ||
+                    (r.familyStatus || "").toLowerCase().includes(keyword);
                 return matchStatus && matchQuery;
             });
 
@@ -2833,6 +2881,14 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                                     <p class="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">
                                         ${escapeAttr(r.block)} • ${Number(r.members) || 1} Jiwa
                                     </p>
+                                    ${(r.familyNames || r.familyStatus) ? `
+                                        <p class="text-[10px] text-slate-500 mt-1 leading-snug">
+                                            <span class="font-bold text-slate-700">Anggota:</span> ${escapeAttr(r.familyNames || "-")}
+                                        </p>
+                                        <p class="text-[10px] text-slate-500 leading-snug">
+                                            <span class="font-bold text-slate-700">Status Keluarga:</span> ${escapeAttr(r.familyStatus || "-")}
+                                        </p>
+                                    ` : ""}
                                 </div>
                                 <div class="flex items-center gap-1 shrink-0">
                                     ${waBtn}
@@ -2900,6 +2956,8 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                 document.getElementById('resident-members').value = Number(editItem.members) || 1;
                 document.getElementById('resident-status').value = editItem.status || "Tetap";
                 document.getElementById('resident-phone').value = editItem.phone || "";
+                document.getElementById('resident-family-names').value = editItem.familyNames || "";
+                document.getElementById('resident-family-status').value = editItem.familyStatus || "";
             } else {
                 document.getElementById('resident-modal-title').textContent = "Tambah Data Warga";
                 document.getElementById('form-resident').reset();
@@ -2916,6 +2974,8 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             const members = Math.max(1, Number(document.getElementById('resident-members').value) || 1);
             const status = document.getElementById('resident-status').value;
             const phone = sanitizePhone(document.getElementById('resident-phone').value);
+            const familyNames = document.getElementById('resident-family-names').value.trim();
+            const familyStatus = document.getElementById('resident-family-status').value.trim();
             const editIdRaw = document.getElementById('resident-edit-id').value;
 
             if (!name || !block) {
@@ -2928,7 +2988,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                 const editId = Number(editIdRaw);
                 const idx = list.findIndex(r => r.id === editId);
                 if (idx !== -1) {
-                    list[idx] = { ...list[idx], name, block, members, status, phone };
+                    list[idx] = { ...list[idx], name, block, members, status, phone, familyNames, familyStatus };
                     saveResidents(list);
                     renderResidents();
                     closeModalById('modal-resident-form');
@@ -2943,7 +3003,9 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                 block,
                 members,
                 status,
-                phone
+                phone,
+                familyNames,
+                familyStatus
             });
             saveResidents(list);
             renderResidents();
@@ -2953,13 +3015,15 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
 
         function exportResidentsCsv() {
             const list = getResidents();
-            const header = ["No", "Nama Kepala Keluarga", "Blok / No. Rumah", "Status Hunian", "Jumlah Jiwa", "No. WhatsApp"];
+            const header = ["No", "Nama Kepala Keluarga", "Blok / No. Rumah", "Status Hunian", "Jumlah Jiwa", "Nama Anggota Keluarga", "Status Keluarga", "No. WhatsApp"];
             const rows = list.map((r, i) => [
                 i + 1,
                 `"${String(r.name || "").replace(/"/g, '""')}"`,
                 `"${String(r.block || "").replace(/"/g, '""')}"`,
                 r.status || "Tetap",
                 Number(r.members) || 1,
+                `"${String(r.familyNames || "-").replace(/"/g, '""')}"`,
+                `"${String(r.familyStatus || "-").replace(/"/g, '""')}"`,
                 r.phone || "-"
             ].join(","));
             const csvContent = "data:text/csv;charset=utf-8," + [header.join(","), ...rows].join("\n");
