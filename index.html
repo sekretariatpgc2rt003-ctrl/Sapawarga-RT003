@@ -196,7 +196,8 @@
             links: {
                 googleFormSekretaris: "https://forms.gle/9Cqu7ws8zkznNWKJ6",
                 googleSheetsBendahara: "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing",
-                googleSheetsDansos: "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing"
+                googleSheetsDansos: "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing",
+                googleSheetsWarga: ""
             },
             paymentInfo: {
                 bankName: "Bank BCA",
@@ -913,7 +914,7 @@
                     <div class="flex items-center justify-between gap-2">
                         <div>
                             <h2 class="text-sm font-extrabold text-slate-900">Kelola Data Warga RT 003</h2>
-                            <p class="text-[11px] text-slate-500">Tambah, ubah, hapus, atau unduh CSV</p>
+                            <p class="text-[11px] text-slate-500">Sinkron Google Sheets, tambah manual, atau unduh CSV</p>
                         </div>
                         <div class="flex items-center gap-1.5 shrink-0">
                             <button type="button" id="btn-admin-export-residents" class="interactive-btn px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-extrabold flex items-center gap-1">
@@ -924,6 +925,35 @@
                             </button>
                         </div>
                     </div>
+
+                    <!-- Sinkronisasi Google Sheets Data Warga -->
+                    <form id="form-admin-residents-sheets" class="p-3 rounded-2xl bg-sky-50/90 border border-sky-200/80 space-y-2">
+                        <div>
+                            <label for="admin-residents-sheets-url" class="block text-[11px] font-extrabold text-sky-950 mb-1">
+                                Link Google Sheets Data Warga (Otomatis Lintas HP)
+                            </label>
+                            <input type="url" id="admin-residents-sheets-url" placeholder="https://docs.google.com/spreadsheets/d/..." class="w-full px-3 py-2 rounded-xl bg-white border border-sky-200 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-sky-500">
+                        </div>
+                        <p class="text-[10px] text-slate-600 leading-snug">
+                            Kolom Sheets: <strong>Nama Kepala Keluarga</strong>, <strong>Blok / No. Rumah</strong>, <strong>Status Hunian</strong> (Tetap/Kontrak), <strong>Jumlah Jiwa</strong>, <strong>Nama Anggota Keluarga</strong>, <strong>Status Keluarga</strong>, <strong>No. WhatsApp</strong>.
+                        </p>
+                        <div id="admin-residents-sync-status" class="hidden rounded-xl px-2.5 py-1.5 text-[10px] font-semibold bg-white border border-sky-200 text-sky-900"></div>
+                        <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                            <button type="submit" class="interactive-btn py-2 px-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+                                <i data-lucide="save" class="w-3 h-3"></i>
+                                <span>Simpan &amp; Tarik</span>
+                            </button>
+                            <button type="button" id="btn-admin-sync-residents" class="interactive-btn py-2 px-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white text-[10px] font-extrabold flex items-center justify-center gap-1 shadow-sm">
+                                <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+                                <span>Sinkron Ulang</span>
+                            </button>
+                            <button type="button" id="btn-admin-open-residents-sheets" class="interactive-btn py-2 px-2 rounded-xl bg-white hover:bg-slate-100 text-sky-800 border border-sky-200 text-[10px] font-bold flex items-center justify-center gap-1">
+                                <i data-lucide="external-link" class="w-3 h-3"></i>
+                                <span>Buka Sheets</span>
+                            </button>
+                        </div>
+                    </form>
+
                     <div id="admin-residents-list" class="space-y-2 max-h-64 overflow-y-auto">
                         <!-- Dirender dinamis oleh JavaScript -->
                     </div>
@@ -1493,6 +1523,7 @@
         let memoryPaymentInfo = null;
         let memoryCustomLogo = "";
         let memoryResidents = null;
+        let memoryResidentsSheetsUrl = "";
         let memoryDriveFolder = null;
         let memoryOfficeDocs = null;
         let currentResidentFilter = "Semua";
@@ -2841,6 +2872,174 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             }
         }
 
+        function getResidentsSheetsUrl() {
+            if (memoryResidentsSheetsUrl && memoryResidentsSheetsUrl.startsWith("http")) return memoryResidentsSheetsUrl;
+            try {
+                const saved = localStorage.getItem('sapawarga_sheets_warga_rt003_v1');
+                if (saved && saved.startsWith("http")) {
+                    memoryResidentsSheetsUrl = saved;
+                    return saved;
+                }
+            } catch (e) {}
+            return (CONFIG.links && CONFIG.links.googleSheetsWarga) ? CONFIG.links.googleSheetsWarga : "";
+        }
+
+        function saveResidentsSheetsUrl(rawUrl) {
+            const val = (rawUrl || "").trim();
+            memoryResidentsSheetsUrl = val;
+            try {
+                if (val) {
+                    localStorage.setItem('sapawarga_sheets_warga_rt003_v1', val);
+                } else {
+                    localStorage.removeItem('sapawarga_sheets_warga_rt003_v1');
+                }
+            } catch (e) {}
+            const inputEl = document.getElementById('admin-residents-sheets-url');
+            if (inputEl && document.activeElement !== inputEl) {
+                inputEl.value = val;
+            }
+        }
+
+        function setAdminResidentsSyncStatus(message, isError = false) {
+            const box = document.getElementById('admin-residents-sync-status');
+            if (!box) return;
+            box.textContent = message;
+            box.classList.remove('hidden', 'text-emerald-800', 'border-emerald-300', 'bg-emerald-50', 'text-amber-800', 'border-amber-300', 'bg-amber-50');
+            if (isError) {
+                box.classList.add('text-amber-800', 'border-amber-300', 'bg-amber-50');
+            } else {
+                box.classList.add('text-emerald-800', 'border-emerald-300', 'bg-emerald-50');
+            }
+        }
+
+        function normalizeResidentsCsvUrl(rawUrl) {
+            const trimmed = (rawUrl || "").trim();
+            if (!trimmed) return { error: "EMPTY", url: "" };
+            if (/drive\.google\.com\/file\/d\//i.test(trimmed)) {
+                return { error: "DRIVE_LINK", url: "" };
+            }
+            if (/\/pub\?.*output=csv/i.test(trimmed) || /\/gviz\/tq\?.*tqx=out:csv/i.test(trimmed) || /\/export\?.*format=csv/i.test(trimmed)) {
+                return { error: null, url: trimmed };
+            }
+            const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+            if (sheetMatch && sheetMatch[1]) {
+                const gidMatch = trimmed.match(/[?#&]gid=(\d+)/);
+                if (gidMatch && gidMatch[1]) {
+                    return {
+                        error: null,
+                        url: `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/gviz/tq?tqx=out:csv&gid=${gidMatch[1]}`
+                    };
+                }
+                return {
+                    error: null,
+                    url: `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/gviz/tq?tqx=out:csv`
+                };
+            }
+            return { error: null, url: trimmed };
+        }
+
+        function extractResidentsFromRows(rows) {
+            if (!Array.isArray(rows) || rows.length === 0) return [];
+            let headerIdx = -1;
+            let colName = -1, colBlock = -1, colStatus = -1, colMembers = -1, colFamilyNames = -1, colFamilyStatus = -1, colPhone = -1;
+
+            for (let r = 0; r < Math.min(rows.length, 15); r++) {
+                const lower = rows[r].map(c => String(c || "").toLowerCase().trim());
+                const nIdx = lower.findIndex(h => h.includes("kepala keluarga") || h === "nama kk" || h === "nama" || h.includes("nama warga"));
+                const bIdx = lower.findIndex(h => h.includes("blok") || h.includes("rumah") || h.includes("alamat"));
+                if (nIdx !== -1 && bIdx !== -1) {
+                    headerIdx = r;
+                    colName = nIdx;
+                    colBlock = bIdx;
+                    colStatus = lower.findIndex(h => h.includes("status hunian") || h === "status" || h.includes("hunian"));
+                    colMembers = lower.findIndex(h => h.includes("jiwa") || h.includes("jumlah"));
+                    colFamilyNames = lower.findIndex(h => h.includes("anggota"));
+                    colFamilyStatus = lower.findIndex(h => h.includes("status keluarga") || h.includes("hubungan"));
+                    colPhone = lower.findIndex(h => h.includes("whatsapp") || h.includes("wa") || h.includes("hp") || h.includes("telepon"));
+                    break;
+                }
+            }
+
+            if (headerIdx === -1) return [];
+
+            const parsedList = [];
+            for (let r = headerIdx + 1; r < rows.length; r++) {
+                const row = rows[r];
+                const name = String(row[colName] || "").trim();
+                const block = String(row[colBlock] || "").trim();
+                if (!name && !block) continue;
+                if (/^total\b/i.test(name)) continue;
+
+                const rawStatus = colStatus !== -1 ? String(row[colStatus] || "").trim() : "Tetap";
+                const status = /kontrak|sewa|kos/i.test(rawStatus) ? "Kontrak" : "Tetap";
+                const rawMembers = colMembers !== -1 ? parseInt(String(row[colMembers] || "").replace(/\D/g, ""), 10) : NaN;
+                const familyNames = colFamilyNames !== -1 ? String(row[colFamilyNames] || "").trim() : "";
+                const familyStatus = colFamilyStatus !== -1 ? String(row[colFamilyStatus] || "").trim() : "";
+                const countedFromNames = familyNames ? familyNames.split(",").map(s => s.trim()).filter(Boolean).length : 0;
+                const members = Number.isFinite(rawMembers) && rawMembers > 0 ? rawMembers : (countedFromNames > 0 ? countedFromNames : 1);
+                const phone = colPhone !== -1 ? sanitizePhone(row[colPhone]) : "";
+
+                parsedList.push({
+                    id: 1000 + r,
+                    name: name || "Warga",
+                    block: block || "-",
+                    status,
+                    members,
+                    phone,
+                    familyNames,
+                    familyStatus
+                });
+            }
+            return parsedList;
+        }
+
+        async function syncResidentsFromSheets(showFeedback = true) {
+            const rawUrl = getResidentsSheetsUrl();
+            if (!rawUrl) {
+                if (showFeedback) {
+                    const msg = "Masukkan Link Google Sheets Data Warga terlebih dahulu.";
+                    setAdminResidentsSyncStatus(msg, true);
+                    showToast(msg, "warning");
+                }
+                return false;
+            }
+
+            const normalized = normalizeResidentsCsvUrl(rawUrl);
+            if (normalized.error === "DRIVE_LINK") {
+                const msg = "Gunakan Link Google Sheets (docs.google.com/spreadsheets/d/...), bukan link Google Drive.";
+                setAdminResidentsSyncStatus(msg, true);
+                if (showFeedback) showToast(msg, "warning");
+                return false;
+            }
+
+            try {
+                const response = await fetch(normalized.url, { cache: "no-store" });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const csvText = await response.text();
+                if (/^\s*<!doctype html/i.test(csvText) || /<html/i.test(csvText)) {
+                    throw new Error("Sheets belum publik. Set akses ke 'Siapa saja yang memiliki link' (Pelihat).");
+                }
+
+                const rows = parseCsvRowsSafe(csvText);
+                const residents = extractResidentsFromRows(rows);
+                if (residents.length === 0) {
+                    throw new Error("Kolom 'Nama Kepala Keluarga' & 'Blok / No. Rumah' tidak ditemukan.");
+                }
+
+                saveResidents(residents);
+                renderResidents();
+                const totalJiwa = residents.reduce((s, x) => s + (Number(x.members) || 1), 0);
+                setAdminResidentsSyncStatus(`Sinkron berhasil: ${residents.length} KK (${totalJiwa} Jiwa) dimuat dari Google Sheets.`, false);
+                if (showFeedback) showToast(`Data Warga tersinkron (${residents.length} KK)!`);
+                return true;
+            } catch (err) {
+                const errMsg = `Gagal sinkron: ${err.message || "Periksa akses publik Sheets"}.`;
+                setAdminResidentsSyncStatus(errMsg, true);
+                if (showFeedback) showToast("Sinkronisasi Data Warga gagal.", "warning");
+                return false;
+            }
+        }
+
         function renderResidents() {
             const all = getResidents();
             const totalKK = all.length;
@@ -3675,6 +3874,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             const adminInputEl = document.getElementById('admin-inline-sheets-url');
             const adminGformInputEl = document.getElementById('admin-inline-gform-url');
             const adminDansosSheetsEl = document.getElementById('admin-dansos-sheets-url');
+            const adminResidentsSheetsEl = document.getElementById('admin-residents-sheets-url');
             const gformCardEl = document.getElementById('link-google-form-sekretaris');
 
             const currentUrl = getBendaharaSheetsUrl();
@@ -3692,6 +3892,9 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             }
             if (adminDansosSheetsEl && document.activeElement !== adminDansosSheetsEl) {
                 adminDansosSheetsEl.value = currentDansosSheets || "";
+            }
+            if (adminResidentsSheetsEl && document.activeElement !== adminResidentsSheetsEl) {
+                adminResidentsSheetsEl.value = getResidentsSheetsUrl() || "";
             }
         }
 
@@ -3929,6 +4132,29 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
 
             document.getElementById('btn-admin-add-resident').addEventListener('click', () => openResidentModal(null));
             document.getElementById('btn-admin-export-residents').addEventListener('click', exportResidentsCsv);
+            document.getElementById('form-admin-residents-sheets').addEventListener('submit', (ev) => {
+                ev.preventDefault();
+                const val = document.getElementById('admin-residents-sheets-url').value.trim();
+                if (!val.startsWith("http")) {
+                    showToast("Masukkan URL Google Sheets yang valid (diawali https://).", "warning");
+                    return;
+                }
+                saveResidentsSheetsUrl(val);
+                syncResidentsFromSheets(true);
+            });
+            document.getElementById('btn-admin-sync-residents').addEventListener('click', () => {
+                const val = document.getElementById('admin-residents-sheets-url').value.trim();
+                if (val && val.startsWith("http")) saveResidentsSheetsUrl(val);
+                syncResidentsFromSheets(true);
+            });
+            document.getElementById('btn-admin-open-residents-sheets').addEventListener('click', () => {
+                const url = getResidentsSheetsUrl();
+                if (!url || !url.startsWith("http")) {
+                    showToast("Link Google Sheets Data Warga belum diisi.", "warning");
+                    return;
+                }
+                window.open(url, '_blank', 'noopener,noreferrer');
+            });
             document.getElementById('btn-close-resident-modal').addEventListener('click', () => closeModalById('modal-resident-form'));
             document.getElementById('btn-cancel-resident-modal').addEventListener('click', () => closeModalById('modal-resident-form'));
             document.getElementById('form-resident').addEventListener('submit', handleResidentFormSubmit);
@@ -4194,6 +4420,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             // Sinkronisasi otomatis setiap kali aplikasi dimuat untuk Kas RT & Kas Dansos
             syncKasSaldoFromCsv(false);
             syncDansosSaldoFromCsv(false);
+            syncResidentsFromSheets(false);
             setMediaTab("none");
         }
 
