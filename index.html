@@ -195,9 +195,10 @@
             defaultLogoFile: "LOGO_FIX.png_202607212202-removebg-preview.png",
             links: {
                 googleFormSekretaris: "https://forms.gle/9Cqu7ws8zkznNWKJ6",
-                googleSheetsBendahara: "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing",
-                googleSheetsDansos: "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?usp=sharing",
-                googleSheetsWarga: ""
+                googleSheetsBendahara: "https://docs.google.com/spreadsheets/d/1tgvSC4QxCzazqAsSjUj1NnH-ucjRHVmAWHYwySHE1PI/edit?usp=drivesdk",
+                googleSheetsDansos: "https://docs.google.com/spreadsheets/d/1imTtOmereZoUNFV0qxb-SxEv5WAICiUBcPEu1ewR3CE/edit?usp=drivesdk",
+                googleSheetsWarga: "https://docs.google.com/spreadsheets/d/1UOwVdeTJEx0A-vt9-kI5t5EkKx12SmBDdTDH25-YyVU/edit?usp=drivesdk",
+                googleSheetsPengumuman: "https://docs.google.com/spreadsheets/d/1-9WTe3OqI06wRo0lBMez7oX9lh_CnMp5IobU9S1CG8M/edit?usp=drivesdk"
             },
             paymentInfo: {
                 bankName: "Bank BCA",
@@ -4067,6 +4068,97 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             showToast("Keluar dari Mode Admin.");
         }
 
+        function getAnnouncementsSheetsUrl() {
+            if (CONFIG.links && CONFIG.links.googleSheetsPengumuman) {
+                return CONFIG.links.googleSheetsPengumuman;
+            }
+            return "";
+        }
+
+        function normalizeAnnouncementsCsvUrl(rawUrl) {
+            const trimmed = (rawUrl || "").trim();
+            if (!trimmed) return "";
+            const sheetMatch = trimmed.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+            if (sheetMatch && sheetMatch[1]) {
+                const gidMatch = trimmed.match(/[?#&]gid=(\d+)/);
+                if (gidMatch && gidMatch[1]) {
+                    return `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/gviz/tq?tqx=out:csv&gid=${gidMatch[1]}`;
+                }
+                return `https://docs.google.com/spreadsheets/d/${sheetMatch[1]}/gviz/tq?tqx=out:csv`;
+            }
+            return trimmed;
+        }
+
+        function extractAnnouncementsFromRows(rows) {
+            if (!Array.isArray(rows) || rows.length === 0) return [];
+            let headerIdx = -1;
+            let colDate = -1, colCategory = -1, colTitle = -1, colBody = -1, colStatus = -1;
+
+            for (let r = 0; r < Math.min(rows.length, 10); r++) {
+                const lower = rows[r].map(c => String(c || "").toLowerCase().trim());
+                const tIdx = lower.findIndex(h => h.includes("judul") || h === "title");
+                const bIdx = lower.findIndex(h => h.includes("isi") || h.includes("pengumuman") || h === "body");
+                if (tIdx !== -1 || bIdx !== -1) {
+                    headerIdx = r;
+                    colDate = lower.findIndex(h => h.includes("tanggal") || h === "tgl");
+                    colCategory = lower.findIndex(h => h.includes("kategori"));
+                    colTitle = tIdx !== -1 ? tIdx : 0;
+                    colBody = bIdx !== -1 ? bIdx : 1;
+                    colStatus = lower.findIndex(h => h.includes("status"));
+                    break;
+                }
+            }
+
+            if (headerIdx === -1) return [];
+            const items = [];
+            for (let r = headerIdx + 1; r < rows.length; r++) {
+                const row = rows[r];
+                const statusVal = colStatus !== -1 ? String(row[colStatus] || "").trim().toLowerCase() : "aktif";
+                if (statusVal && statusVal !== "aktif" && statusVal !== "active") continue;
+
+                const title = colTitle !== -1 ? String(row[colTitle] || "").trim() : "";
+                const body = colBody !== -1 ? String(row[colBody] || "").trim() : "";
+                if (!title && !body) continue;
+
+                const dateStr = colDate !== -1 ? String(row[colDate] || "").trim() : "Terbaru";
+                const categoryStr = colCategory !== -1 ? (String(row[colCategory] || "").trim() || "Info Penting") : "Info Penting";
+
+                items.push({
+                    id: 5000 + r,
+                    category: categoryStr,
+                    title: title || "Pengumuman RT 003",
+                    body: body,
+                    date: dateStr || "Terbaru",
+                    media: { type: "none", kind: "none", src: "", embedUrl: "", label: "" }
+                });
+            }
+            return items;
+        }
+
+        async function syncAnnouncementsFromSheets(showFeedback = false) {
+            const rawUrl = getAnnouncementsSheetsUrl();
+            if (!rawUrl) return false;
+            const csvUrl = normalizeAnnouncementsCsvUrl(rawUrl);
+            try {
+                const response = await fetch(csvUrl, { cache: "no-store" });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const csvText = await response.text();
+                if (/^\s*<!doctype html/i.test(csvText) || /<html/i.test(csvText)) return false;
+
+                const rows = parseCsvRowsSafe(csvText);
+                const parsed = extractAnnouncementsFromRows(rows);
+                if (parsed.length > 0) {
+                    memoryAnnouncements = parsed;
+                    renderAnnouncements();
+                    if (showFeedback) showToast("Papan Pengumuman tersinkron dari Google Sheets!");
+                    return true;
+                }
+            } catch (err) {
+                // Pertahankan pengumuman lokal/bawaan jika gagal fetch
+            }
+            return false;
+        }
+
         function initApp() {
             renderHousingBackground();
             renderOfficialLogoElements();
@@ -4421,6 +4513,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             syncKasSaldoFromCsv(false);
             syncDansosSaldoFromCsv(false);
             syncResidentsFromSheets(false);
+            syncAnnouncementsFromSheets(false);
             setMediaTab("none");
         }
 
