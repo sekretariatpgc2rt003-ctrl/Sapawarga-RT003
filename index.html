@@ -200,12 +200,12 @@
                 googleSheetsWarga: "https://docs.google.com/spreadsheets/d/1UOwVdeTJEx0A-vt9-kI5t5EkKx12SmBDdTDH25-YyVU/edit?usp=drivesdk",
                 googleSheetsPengumuman: "https://docs.google.com/spreadsheets/d/1-9WTe3OqI06wRo0lBMez7oX9lh_CnMp5IobU9S1CG8M/edit?usp=drivesdk",
                 // Ganti dengan link Google Sheets Rekening & QRIS yang diset Publik / Pelihat
-                googleSheetsPembayaran: "https://docs.google.com/spreadsheets/d/GANTI_DENGAN_ID_SHEETS_PEMBAYARAN/edit?usp=sharing"
+                googleSheetsPembayaran: "https://docs.google.com/spreadsheets/d/14IzgVucCXcaaTPLxiUuhJGPHLO28BU1ntdme8f6ptX0/edit?usp=drivesdk"
             },
             paymentInfo: {
-                bankName: "Bank BCA",
-                accountNumber: "0000000000",
-                accountHolder: "Bendahara RT 003 / RW 020",
+                bankName: "Bank Mandiri",
+                accountNumber: "123456784566",
+                accountHolder: "Dian Syahdani-Bendahara RT 003 / RW 020",
                 note: "Cantumkan Blok/No. Rumah (mis. AC 13/16) pada berita transfer lalu kirim bukti ke WA Bendahara.",
                 qrisUrl: ""
             },
@@ -1920,7 +1920,16 @@
             const rawUrl = (CONFIG.links && CONFIG.links.googleSheetsPembayaran) ? CONFIG.links.googleSheetsPembayaran : "";
             if (!rawUrl || rawUrl.includes("GANTI_DENGAN_ID")) return false;
 
-            const normalized = normalizeCsvFetchUrl(rawUrl);
+            const paySheetMatch = rawUrl.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+            const payGidMatch = rawUrl.match(/[?#&]gid=(\d+)/);
+            const normalized = (paySheetMatch && paySheetMatch[1])
+                ? {
+                    error: null,
+                    url: payGidMatch && payGidMatch[1]
+                        ? `https://docs.google.com/spreadsheets/d/${paySheetMatch[1]}/gviz/tq?tqx=out:csv&gid=${payGidMatch[1]}`
+                        : `https://docs.google.com/spreadsheets/d/${paySheetMatch[1]}/gviz/tq?tqx=out:csv`
+                }
+                : normalizeCsvFetchUrl(rawUrl);
             if (normalized.error === "DRIVE_LINK") return false;
 
             try {
