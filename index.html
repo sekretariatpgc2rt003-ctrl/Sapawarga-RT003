@@ -198,7 +198,9 @@
                 googleSheetsBendahara: "https://docs.google.com/spreadsheets/d/1tgvSC4QxCzazqAsSjUj1NnH-ucjRHVmAWHYwySHE1PI/edit?usp=drivesdk",
                 googleSheetsDansos: "https://docs.google.com/spreadsheets/d/1imTtOmereZoUNFV0qxb-SxEv5WAICiUBcPEu1ewR3CE/edit?usp=drivesdk",
                 googleSheetsWarga: "https://docs.google.com/spreadsheets/d/1UOwVdeTJEx0A-vt9-kI5t5EkKx12SmBDdTDH25-YyVU/edit?usp=drivesdk",
-                googleSheetsPengumuman: "https://docs.google.com/spreadsheets/d/1-9WTe3OqI06wRo0lBMez7oX9lh_CnMp5IobU9S1CG8M/edit?usp=drivesdk"
+                googleSheetsPengumuman: "https://docs.google.com/spreadsheets/d/1-9WTe3OqI06wRo0lBMez7oX9lh_CnMp5IobU9S1CG8M/edit?usp=drivesdk",
+                // Ganti dengan link Google Sheets Rekening & QRIS yang diset Publik / Pelihat
+                googleSheetsPembayaran: "https://docs.google.com/spreadsheets/d/GANTI_DENGAN_ID_SHEETS_PEMBAYARAN/edit?usp=sharing"
             },
             paymentInfo: {
                 bankName: "Bank BCA",
@@ -1901,6 +1903,66 @@
             if (qrisUrlInput && document.activeElement !== qrisUrlInput) {
                 qrisUrlInput.value = (info.qrisUrl && !info.qrisUrl.startsWith("data:")) ? info.qrisUrl : "";
             }
+        }
+
+        // Helper untuk mengubah link Google Drive menjadi link gambar langsung
+        function convertDriveImageToDirectUrl(rawUrl) {
+            const url = String(rawUrl || "").trim();
+            if (!url) return "";
+            const driveMatch = url.match(/drive\.google\.com\/file\/d\/([a-zA-Z0-9_-]+)/) || url.match(/drive\.google\.com\/open\?id=([a-zA-Z0-9_-]+)/);
+            if (driveMatch && driveMatch[1]) {
+                return `https://lh3.googleusercontent.com/d/${driveMatch[1]}`;
+            }
+            return url;
+        }
+
+        async function syncPaymentInfoFromSheets(showFeedback = false) {
+            const rawUrl = (CONFIG.links && CONFIG.links.googleSheetsPembayaran) ? CONFIG.links.googleSheetsPembayaran : "";
+            if (!rawUrl || rawUrl.includes("GANTI_DENGAN_ID")) return false;
+
+            const normalized = normalizeCsvFetchUrl(rawUrl);
+            if (normalized.error === "DRIVE_LINK") return false;
+
+            try {
+                const response = await fetch(normalized.url, { cache: "no-store" });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const csvText = await response.text();
+                if (/^\s*<!doctype html/i.test(csvText) || /<html/i.test(csvText)) return false;
+
+                const rows = parseCsvRowsSafe(csvText);
+                if (rows.length < 2) return false;
+
+                const headers = rows[0].map(h => String(h || "").toLowerCase().trim());
+                const dataRow = rows[1]; // Ambil baris ke-2
+
+                const getCol = (keywords) => {
+                    const idx = headers.findIndex(h => keywords.some(k => h.includes(k)));
+                    return idx !== -1 ? String(dataRow[idx] || "").trim() : "";
+                };
+
+                const bankName = getCol(["bank", "nama bank"]);
+                const accountNumber = getCol(["rekening", "no rek", "nomor"]);
+                const accountHolder = getCol(["atas nama", "holder", "pemilik"]);
+                const note = getCol(["catatan", "note", "keterangan"]);
+                const qrisUrlRaw = getCol(["qris", "url qris", "gambar"]);
+
+                if (bankName || accountNumber || qrisUrlRaw) {
+                    const current = getPaymentInfo();
+                    savePaymentInfo({
+                        bankName: bankName || current.bankName,
+                        accountNumber: accountNumber || current.accountNumber,
+                        accountHolder: accountHolder || current.accountHolder,
+                        note: note || current.note,
+                        qrisUrl: qrisUrlRaw ? convertDriveImageToDirectUrl(qrisUrlRaw) : current.qrisUrl
+                    });
+                    renderPaymentInfo();
+                    if (showFeedback) showToast("Rekening & QRIS tersinkron dari Google Sheets!");
+                    return true;
+                }
+            } catch (err) {
+                console.warn("Gagal sinkron pembayaran:", err);
+            }
+            return false;
         }
 
         function getDriveFolderArchive() {
@@ -4092,7 +4154,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
         function extractAnnouncementsFromRows(rows) {
             if (!Array.isArray(rows) || rows.length === 0) return [];
             let headerIdx = -1;
-            let colDate = -1, colCategory = -1, colTitle = -1, colBody = -1, colStatus = -1;
+            let colDate = -1, colCategory = -1, colTitle = -1, colBody = -1, colStatus = -1, colMedia = -1;
 
             for (let r = 0; r < Math.min(rows.length, 10); r++) {
                 const lower = rows[r].map(c => String(c || "").toLowerCase().trim());
@@ -4105,6 +4167,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                     colTitle = tIdx !== -1 ? tIdx : 0;
                     colBody = bIdx !== -1 ? bIdx : 1;
                     colStatus = lower.findIndex(h => h.includes("status"));
+                    colMedia = lower.findIndex(h => h.includes("gambar") || h.includes("foto") || h.includes("media") || h.includes("image") || h.includes("url"));
                     break;
                 }
             }
@@ -4123,13 +4186,23 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                 const dateStr = colDate !== -1 ? String(row[colDate] || "").trim() : "Terbaru";
                 const categoryStr = colCategory !== -1 ? (String(row[colCategory] || "").trim() || "Info Penting") : "Info Penting";
 
+                const rawMedia = colMedia !== -1 ? String(row[colMedia] || "").trim() : "";
+                let mediaObj = { type: "none", kind: "none", src: "", embedUrl: "", label: "" };
+                if (rawMedia) {
+                    const directUrl = convertDriveImageToDirectUrl(rawMedia);
+                    const parsedMedia = parseMediaUrl(directUrl);
+                    if (parsedMedia.kind !== "none") {
+                        mediaObj = { type: "media_url", ...parsedMedia, label: title || "Lampiran Pengumuman" };
+                    }
+                }
+
                 items.push({
                     id: 5000 + r,
                     category: categoryStr,
                     title: title || "Pengumuman RT 003",
                     body: body,
                     date: dateStr || "Terbaru",
-                    media: { type: "none", kind: "none", src: "", embedUrl: "", label: "" }
+                    media: mediaObj
                 });
             }
             return items;
@@ -4514,6 +4587,7 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
             syncDansosSaldoFromCsv(false);
             syncResidentsFromSheets(false);
             syncAnnouncementsFromSheets(false);
+            syncPaymentInfoFromSheets(false);
             setMediaTab("none");
         }
 
