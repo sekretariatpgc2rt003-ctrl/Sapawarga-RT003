@@ -3473,23 +3473,25 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
 
         function parseMediaUrl(rawUrl) {
             const url = (rawUrl || "").trim();
-            if (!url) return { kind: "none", src: "", embedUrl: "", label: "" };
+            if (!url) return { kind: "none", src: "", embedUrl: "", label: "", isShorts: false };
 
-            const ytMatch = url.match(/(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{6,})/);
+            const ytMatch = url.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/|live\/)|youtu\.be\/)([A-Za-z0-9_-]{6,})/);
             if (ytMatch && ytMatch[1]) {
+                const isShorts = /\/shorts\//i.test(url);
                 return {
                     kind: "embed",
                     src: url,
-                    embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
-                    label: "Video YouTube"
+                    embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0&playsinline=1`,
+                    label: isShorts ? "YouTube Shorts" : "Video YouTube",
+                    isShorts: isShorts
                 };
             }
 
             if (/\.(mp4|webm|ogg)(\?.*)?$/i.test(url)) {
-                return { kind: "video", src: url, embedUrl: "", label: "Video" };
+                return { kind: "video", src: url, embedUrl: "", label: "Video", isShorts: false };
             }
 
-            return { kind: "image", src: url, embedUrl: "", label: "Foto" };
+            return { kind: "image", src: url, embedUrl: "", label: "Foto", isShorts: false };
         }
 
         function renderDraftMediaPreview() {
@@ -3506,9 +3508,14 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                     <img src="${escapeAttr(draftMedia.src)}" alt="Pratinjau" class="w-full max-h-40 object-cover rounded-lg">
                 `;
             } else if (draftMedia.kind === "embed") {
+                const isShorts = Boolean(draftMedia.isShorts || /\/shorts\//i.test(draftMedia.src || ""));
+                const frameClass = isShorts
+                    ? "w-full max-w-[220px] mx-auto aspect-[9/16] max-h-[340px] rounded-lg block bg-black"
+                    : "w-full aspect-video rounded-lg block bg-black";
                 box.innerHTML = `
-                    <p class="text-[10px] text-teal-200 mb-1 font-semibold">Pratinjau Video</p>
-                    <iframe src="${escapeAttr(draftMedia.embedUrl)}" class="w-full h-40 rounded-lg" allowfullscreen loading="lazy"></iframe>
+                    <p class="text-[10px] text-teal-200 mb-1 font-semibold">Pratinjau ${isShorts ? "YouTube Shorts" : "Video YouTube"}</p>
+                    <iframe src="${escapeAttr(draftMedia.embedUrl)}" class="${frameClass}" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe>
+                    ${draftMedia.src ? `<a href="${escapeAttr(draftMedia.src)}" target="_blank" rel="noopener noreferrer" class="mt-2 inline-flex items-center gap-1 text-[10px] font-bold text-cyan-300 hover:underline">Buka Video di YouTube &rarr;</a>` : ""}
                 `;
             } else {
                 box.innerHTML = `
@@ -3528,9 +3535,19 @@ officeDocuments: ${JSON.stringify(payload.officeDocuments, null, 4)},`;
                 `;
             }
             if (media.kind === "embed") {
+                const isShorts = Boolean(media.isShorts || /\/shorts\//i.test(media.src || ""));
+                const frameClass = isShorts
+                    ? "w-full max-w-[270px] mx-auto aspect-[9/16] max-h-[420px] block bg-black"
+                    : "w-full aspect-video block bg-black";
                 return `
-                    <div class="mt-3 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200">
-                        <iframe src="${escapeAttr(media.embedUrl)}" title="${escapeAttr(title)}" class="w-full h-48" allowfullscreen loading="lazy"></iframe>
+                    <div class="mt-3 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 p-1">
+                        <iframe src="${escapeAttr(media.embedUrl)}" title="${escapeAttr(title)}" class="${frameClass} rounded-xl" referrerpolicy="strict-origin-when-cross-origin" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen loading="lazy"></iframe>
+                        ${media.src ? `
+                        <div class="py-2 px-3 text-center">
+                            <a href="${escapeAttr(media.src)}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-300 hover:text-sky-200">
+                                <span>Buka Video di YouTube</span>
+                            </a>
+                        </div>` : ""}
                     </div>
                 `;
             }
